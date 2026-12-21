@@ -4,13 +4,11 @@ import (
 	"Chatapp/server/database"
 	"Chatapp/server/request"
 	"Chatapp/server/response"
-	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
@@ -53,10 +51,9 @@ func EditUser(ctx *Context) {
 		Avatar: avatarB64,
 	}
 
-	users := ctx.Db.Mongo.Collection("users")
-	_, err = users.UpdateOne(context.TODO(), bson.M{"_id": ctx.User.ID}, bson.M{"$set": bson.M{"avatar": avatar_db}})
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	statusCode := ctx.Db.UpdateAvatar(ctx.User.ID.Hex(), avatar_db)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 	ctx.User.Avatar = avatar_db

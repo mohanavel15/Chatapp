@@ -3,35 +3,26 @@ package restapi
 import (
 	"Chatapp/server/database"
 	"Chatapp/server/response"
-	"context"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/gorilla/mux"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 func JoinInvite(ctx *Context) {
 	vars := mux.Vars(ctx.Req)
 	invite_code := vars["id"]
 
-	inviteCollection := ctx.Db.Mongo.Collection("invites")
-	channelCollection := ctx.Db.Mongo.Collection("channels")
-	banCollection := ctx.Db.Mongo.Collection("bans")
-
-	var invite database.Invites
-	err := inviteCollection.FindOne(context.TODO(), bson.M{"invite_code": invite_code}).Decode(&invite)
-	if err != nil {
+	invite, statusCode := ctx.Db.GetInvite(invite_code)
+	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(http.StatusNotFound)
 		return
 	}
 
-	var channel database.Channel
-	err = channelCollection.FindOne(context.TODO(), bson.M{"_id": invite.ChannelID}).Decode(&channel)
-	if err != nil {
+	channel, statusCode := ctx.Db.GetChannelWithoutUser(invite.ChannelID.Hex())
+	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -43,19 +34,15 @@ func JoinInvite(ctx *Context) {
 		}
 	}
 
-	err = banCollection.FindOne(context.TODO(), bson.M{"banned_user": ctx.User.ID, "channel_id": channel.ID}).Err()
-	if err == nil {
+	if ctx.Db.IsBanned(channel.ID.Hex(), ctx.User.ID.Hex()) {
 		ctx.Res.WriteHeader(http.StatusForbidden)
 		return
 	}
-	rd := options.After
-
-	result := channelCollection.FindOneAndUpdate(context.TODO(), bson.M{"_id": channel.ID}, bson.M{"$push": bson.M{"recipients": ctx.User.ID}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd})
-	if result.Err() != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	channel, statusCode = ctx.Db.JoinChannel(channel.ID.Hex(), ctx.User.ID.Hex())
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
-	result.Decode(&channel)
 
 	recipients := []response.User{}
 	for _, recipient := range channel.Recipients {
@@ -66,7 +53,7 @@ func JoinInvite(ctx *Context) {
 		recipients = append(recipients, response.NewUser(recipient, ctx.Conn.GetUserStatus(recipient.ID.Hex())))
 	}
 
-	res_channel := response.NewChannel(&channel, recipients)
+	res_channel := response.NewChannel(channel, recipients)
 	ctx.WriteJSON(res_channel)
 	ctx.Conn.AddUserToChannel(ctx.User.ID.Hex(), channel.ID.Hex())
 	ctx.Conn.BroadcastToChannel(res_channel.ID, "CHANNEL_MODIFY", res_channel)
@@ -85,7 +72,6 @@ func JoinInvite(ctx *Context) {
 func GetInvites(ctx *Context) {
 	vars := mux.Vars(ctx.Req)
 	channel_id := vars["id"]
-	inviteCollection := ctx.Db.Mongo.Collection("invites")
 
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
@@ -98,19 +84,14 @@ func GetInvites(ctx *Context) {
 		return
 	}
 
-	cur, err := inviteCollection.Find(context.TODO(), bson.M{"channel_id": channel.ID})
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusNotFound)
+	items, statusCode := ctx.Db.GetInvites(channel_id)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
 	invites := []response.Invite{}
-	for cur.Next(context.TODO()) {
-		var invite database.Invites
-		err := cur.Decode(&invite)
-		if err != nil {
-			continue
-		}
+	for _, invite := range items {
 		invite_obj := response.Invite{
 			InviteCode: invite.InviteCode,
 			CreatedAt:  invite.CreatedAt.String(),
@@ -124,8 +105,6 @@ func GetInvites(ctx *Context) {
 func CreateInvite(ctx *Context) {
 	vars := mux.Vars(ctx.Req)
 	channel_id := vars["id"]
-
-	inviteCollection := ctx.Db.Mongo.Collection("invites")
 
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
@@ -147,9 +126,9 @@ func CreateInvite(ctx *Context) {
 		UpdatedAt:  time.Now(),
 	}
 
-	_, err := inviteCollection.InsertOne(context.TODO(), &invite)
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	statusCode = ctx.Db.CreateInvite(&invite)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
@@ -164,8 +143,6 @@ func DeleteInvite(ctx *Context) {
 	channel_id := vars["id"]
 	invite_code := vars["iid"]
 
-	inviteCollection := ctx.Db.Mongo.Collection("invites")
-
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(statusCode)
@@ -177,9 +154,9 @@ func DeleteInvite(ctx *Context) {
 		return
 	}
 
-	_, err := inviteCollection.DeleteOne(context.TODO(), bson.M{"channel_id": channel.ID, "invite_code": invite_code})
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	statusCode = ctx.Db.DeleteInvite(channel_id, invite_code)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 

@@ -1,20 +1,15 @@
 package restapi
 
 import (
-	"Chatapp/server/database"
 	"Chatapp/server/response"
-	"context"
 	"net/http"
 
 	"github.com/gorilla/mux"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 func GetAllBans(ctx *Context) {
 	url_vars := mux.Vars(ctx.Req)
 	channel_id := url_vars["id"]
-	banCollection := ctx.Db.Mongo.Collection("bans")
 
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
@@ -27,20 +22,15 @@ func GetAllBans(ctx *Context) {
 		return
 	}
 
-	cur, err := banCollection.Find(context.TODO(), bson.M{"channel_id": channel.ID})
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusNotFound)
+	bans, statusCode := ctx.Db.GetBans(channel_id)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
 	res_bans := []response.Ban{}
 
-	for cur.Next(context.TODO()) {
-		var ban database.Ban
-		err := cur.Decode(&ban)
-		if err != nil {
-			continue
-		}
+	for _, ban := range bans {
 
 		BannedBy, statusCode := ctx.Db.GetUser(ban.BannedBy.Hex())
 		if statusCode != http.StatusOK {
@@ -62,13 +52,6 @@ func GetBan(ctx *Context) {
 	url_vars := mux.Vars(ctx.Req)
 	channel_id := url_vars["id"]
 	ban_id := url_vars["bid"]
-	banCollection := ctx.Db.Mongo.Collection("bans")
-
-	ban_object_id, err := primitive.ObjectIDFromHex(ban_id)
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusBadRequest)
-		return
-	}
 
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
@@ -81,10 +64,9 @@ func GetBan(ctx *Context) {
 		return
 	}
 
-	var ban database.Ban
-	err = banCollection.FindOne(context.TODO(), bson.M{"channel_id": channel.ID, "_id": ban_object_id}).Decode(&ban)
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusNotFound)
+	ban, statusCode := ctx.Db.GetBan(channel_id, ban_id)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
@@ -100,7 +82,7 @@ func GetBan(ctx *Context) {
 		return
 	}
 
-	res_ban := response.NewBan(response.NewUser(BannedBy, 0), response.NewUser(BannedUser, 0), channel_id, &ban)
+	res_ban := response.NewBan(response.NewUser(BannedBy, 0), response.NewUser(BannedUser, 0), channel_id, ban)
 	ctx.WriteJSON(res_ban)
 }
 
@@ -108,13 +90,6 @@ func DeleteBan(ctx *Context) {
 	url_vars := mux.Vars(ctx.Req)
 	channel_id := url_vars["id"]
 	ban_id := url_vars["bid"]
-	banCollection := ctx.Db.Mongo.Collection("bans")
-
-	ban_object_id, err := primitive.ObjectIDFromHex(ban_id)
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusBadRequest)
-		return
-	}
 
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
@@ -127,11 +102,7 @@ func DeleteBan(ctx *Context) {
 		return
 	}
 
-	_, err = banCollection.DeleteOne(context.TODO(), bson.M{"channel_id": channel.ID, "_id": ban_object_id})
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusNotFound)
-		return
-	}
+	statusCode = ctx.Db.DeleteBan(channel_id, ban_id)
 
-	ctx.Res.WriteHeader(http.StatusOK)
+	ctx.Res.WriteHeader(statusCode)
 }

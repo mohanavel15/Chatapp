@@ -30,7 +30,7 @@ func (db *Database) CreateMessage(content string, channel_id string, system_mess
 				continue
 			}
 
-			relationship1, statusCode := db.GetRelationship(recipient, user.ID)
+			relationship1, statusCode := db.GetRelationship(recipient.Hex(), user.ID.Hex())
 			if statusCode == http.StatusNotFound {
 				continue
 			}
@@ -38,7 +38,7 @@ func (db *Database) CreateMessage(content string, channel_id string, system_mess
 				return nil, http.StatusForbidden
 			}
 
-			relationship2, statusCode := db.GetRelationship(user.ID, recipient)
+			relationship2, statusCode := db.GetRelationship(user.ID.Hex(), recipient.Hex())
 			if statusCode == http.StatusNotFound {
 				continue
 			}
@@ -157,4 +157,36 @@ func (db *Database) GetMessages(channel_id string, limit int64, offset int64, us
 	}
 
 	return messages_list, http.StatusOK
+}
+
+func (db *Database) AddAttachmentsToMessage(message_id string, attachments []Attachment) int {
+	object_id, err := primitive.ObjectIDFromHex(message_id)
+	if err != nil {
+		return http.StatusBadRequest
+	}
+
+	messageCollection := db.Mongo.Collection("messages")
+	_, err = messageCollection.UpdateOne(context.TODO(), bson.M{"_id": object_id}, bson.M{"$set": bson.M{"attachments": attachments}})
+
+	if err != nil {
+		return http.StatusInternalServerError
+	}
+
+	return http.StatusOK
+}
+
+func (db *Database) GetAttachmentMessage(channel_id string, message_id string) (*Message, int) {
+	channel_object_id, err := primitive.ObjectIDFromHex(channel_id)
+	if err != nil {
+		return nil, http.StatusBadRequest
+	}
+	message_object_id, err := primitive.ObjectIDFromHex(message_id)
+	if err != nil {
+		return nil, http.StatusBadRequest
+	}
+	var m Message
+	if err = db.Mongo.Collection("messages").FindOne(context.TODO(), bson.M{"_id": message_object_id, "channel_id": channel_object_id}).Decode(&m); err != nil {
+		return nil, http.StatusNotFound
+	}
+	return &m, http.StatusOK
 }

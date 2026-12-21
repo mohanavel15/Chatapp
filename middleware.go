@@ -7,7 +7,7 @@ import (
 	"net/http"
 )
 
-type IDBFunction func(w http.ResponseWriter, r *http.Request, db *database.Database)
+type IDBFunction func(w http.ResponseWriter, r *http.Request, db database.DatabaseI)
 type AuthFunction func(ctx *restapi.Context)
 
 func IncludeDB(function IDBFunction) http.HandlerFunc {

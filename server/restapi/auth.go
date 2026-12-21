@@ -5,7 +5,6 @@ import (
 	"Chatapp/server/mail"
 	"Chatapp/server/request"
 	"Chatapp/server/utils"
-	"context"
 	"log"
 	"os"
 	"time"
@@ -16,15 +15,13 @@ import (
 	"regexp"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"golang.org/x/crypto/bcrypt"
 )
 
-func Register(w http.ResponseWriter, r *http.Request, db *database.Database) {
+func Register(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
 	var request request.Signup
 	_ = json.NewDecoder(r.Body).Decode(&request)
-	collection := db.Mongo.Collection("users")
 
 	username := strings.ToLower(strings.TrimSpace(request.Username))
 	password := strings.TrimSpace(request.Password)
@@ -55,19 +52,7 @@ func Register(w http.ResponseWriter, r *http.Request, db *database.Database) {
 		return
 	}
 
-	err := collection.FindOne(context.TODO(), bson.M{"email": email}).Err()
-	if err == nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("Email already exists"))
-		return
-	}
-
-	err = collection.FindOne(context.TODO(), bson.M{"username": username}).Err()
-	if err == nil {
-		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("Username already exists"))
-		return
-	}
+	var err error
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
 	if err != nil {
@@ -86,12 +71,14 @@ func Register(w http.ResponseWriter, r *http.Request, db *database.Database) {
 		LastLogout: 0,
 	}
 
-	collection.InsertOne(context.TODO(), &new_account)
-	w.WriteHeader(http.StatusOK)
+	statusCode := db.RegisterUser(&new_account)
+	if statusCode == http.StatusConflict {
+		statusCode = http.StatusBadRequest
+	}
+	w.WriteHeader(statusCode)
 }
 
-func Login(w http.ResponseWriter, r *http.Request, db *database.Database) {
-	users := db.Mongo.Collection("users")
+func Login(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
 
 	var request request.Signin
 	_ = json.NewDecoder(r.Body).Decode(&request)
@@ -111,15 +98,14 @@ func Login(w http.ResponseWriter, r *http.Request, db *database.Database) {
 		return
 	}
 
-	var user database.User
-	err := users.FindOne(context.TODO(), bson.M{"username": username}).Decode(&user)
-	if err != nil {
+	user, statusCode := db.GetUserByUsername(username)
+	if statusCode != http.StatusOK {
 		w.WriteHeader(http.StatusBadRequest)
 		w.Write([]byte("Invalid username or password"))
 		return
 	}
 
-	err = bcrypt.CompareHashAndPassword(user.Password, []byte(request.Password))
+	err := bcrypt.CompareHashAndPassword(user.Password, []byte(request.Password))
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		w.Write([]byte("Invalid username or password"))
@@ -144,8 +130,7 @@ func Login(w http.ResponseWriter, r *http.Request, db *database.Database) {
 }
 
 func Logout(ctx *Context) {
-	users := ctx.Db.Mongo.Collection("users")
-	users.UpdateOne(context.TODO(), bson.M{"_id": ctx.User.ID}, bson.M{"$set": bson.M{"last_logout": time.Now().Unix()}})
+	ctx.Db.Logout(ctx.User.ID.Hex())
 	http.SetCookie(ctx.Res, &http.Cookie{
 		Name:     "access_token",
 		Value:    "",
@@ -158,7 +143,6 @@ func Logout(ctx *Context) {
 func ChangePassword(ctx *Context) {
 	var request request.ChangePassword
 	_ = json.NewDecoder(ctx.Req.Body).Decode(&request)
-	collection := ctx.Db.Mongo.Collection("users")
 
 	currentPassword := strings.TrimSpace(request.CurrentPassword)
 	newPassword := strings.TrimSpace(request.NewPassword)
@@ -183,9 +167,8 @@ func ChangePassword(ctx *Context) {
 		return
 	}
 
-	ctx.User.Password = hashedPassword
-	collection.UpdateOne(context.TODO(), bson.M{"_id": ctx.User.ID}, bson.M{"$set": bson.M{"password": hashedPassword}})
-	ctx.Res.WriteHeader(http.StatusOK)
+	statusCode := ctx.Db.ChangePassword(ctx.User.ID.Hex(), hashedPassword)
+	ctx.Res.WriteHeader(statusCode)
 }
 
 var (
@@ -194,7 +177,7 @@ var (
 	URL         = fmt.Sprintf("http%s://%s", TLS, PUBLIC_HOST)
 )
 
-func ForgotPassword(w http.ResponseWriter, r *http.Request, db *database.Database) {
+func ForgotPassword(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
 	var request request.ForgotPassword
 	_ = json.NewDecoder(r.Body).Decode(&request)
 
@@ -220,12 +203,26 @@ Note The link will expire in 30 minutes
 	w.WriteHeader(http.StatusOK)
 }
 
-func ResetPassword(w http.ResponseWriter, r *http.Request, db *database.Database) {
+func ResetPassword(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
 	var request request.ResetPassword
 	_ = json.NewDecoder(r.Body).Decode(&request)
 
-	vaild, user := utils.ValidateResetToken(request.Token, db.Mongo)
-	if !vaild {
+	claims, err := utils.ValidateJWT(request.Token)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if claims["use"] != "reset" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	user, statusCode := db.GetUser(fmt.Sprint(claims["id"]))
+	if statusCode != http.StatusOK {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	issuedAt, _ := claims["iat"].(float64)
+	if user.LastLogout >= int64(issuedAt) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -237,7 +234,5 @@ func ResetPassword(w http.ResponseWriter, r *http.Request, db *database.Database
 		w.Write([]byte("Something went Wrong"))
 	}
 
-	collection := db.Mongo.Collection("users")
-	collection.UpdateOne(context.TODO(), bson.M{"_id": user.ID}, bson.M{"$set": bson.M{"password": hashedPassword}})
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(db.ChangePassword(user.ID.Hex(), hashedPassword))
 }

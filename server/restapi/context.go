@@ -10,7 +10,7 @@ import (
 type Context struct {
 	Res  http.ResponseWriter
 	Req  *http.Request
-	Db   *database.Database
+	Db   database.DatabaseI
 	User database.User
 	Conn *websocket.Connections
 }

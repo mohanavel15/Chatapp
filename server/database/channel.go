@@ -216,3 +216,43 @@ func (db *Database) GetChannels(user *User) []Channel {
 
 	return channels
 }
+
+func (db *Database) JoinChannel(channel_id string, user_id string) (*Channel, int) {
+	channel_object_id, err := primitive.ObjectIDFromHex(channel_id)
+	if err != nil {
+		return nil, http.StatusBadRequest
+	}
+	user_object_id, err := primitive.ObjectIDFromHex(user_id)
+	if err != nil {
+		return nil, http.StatusBadRequest
+	}
+	rd := options.After
+	var channel Channel
+	err = db.Mongo.Collection("channels").FindOneAndUpdate(context.TODO(), bson.M{"_id": channel_object_id}, bson.M{"$addToSet": bson.M{"recipients": user_object_id}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd}).Decode(&channel)
+	if err != nil {
+		return nil, http.StatusInternalServerError
+	}
+	return &channel, http.StatusOK
+}
+
+func (db *Database) AddRecipient(channel_id string, user_id string) (*Channel, int) {
+	return db.JoinChannel(channel_id, user_id)
+}
+
+func (db *Database) RemoveRecipient(channel_id string, user_id string) (*Channel, int) {
+	channel_object_id, err := primitive.ObjectIDFromHex(channel_id)
+	if err != nil {
+		return nil, http.StatusBadRequest
+	}
+	user_object_id, err := primitive.ObjectIDFromHex(user_id)
+	if err != nil {
+		return nil, http.StatusBadRequest
+	}
+	rd := options.After
+	var channel Channel
+	err = db.Mongo.Collection("channels").FindOneAndUpdate(context.TODO(), bson.M{"_id": channel_object_id}, bson.M{"$pull": bson.M{"recipients": user_object_id}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd}).Decode(&channel)
+	if err != nil {
+		return nil, http.StatusInternalServerError
+	}
+	return &channel, http.StatusOK
+}
