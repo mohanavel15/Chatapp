@@ -8,7 +8,7 @@ type Context struct {
 	Ws    *Ws
 	Event string
 	Data  interface{}
-	Db    *database.Database
+	Db    database.Database
 }
 
 func (ctx *Context) Send(data []byte) {

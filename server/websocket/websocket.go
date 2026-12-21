@@ -13,7 +13,7 @@ import (
 type Ws struct {
 	Conn    *websocket.Conn
 	Handler *EventHandler
-	Db      *database.Database
+	Db      database.Database
 	User    *database.User
 	Conns   *Connections
 }

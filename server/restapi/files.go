@@ -3,7 +3,6 @@ package restapi
 import (
 	"Chatapp/server/database"
 	"bytes"
-	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -12,11 +11,9 @@ import (
 	"strings"
 
 	"github.com/gorilla/mux"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
-func GetAvatars(w http.ResponseWriter, r *http.Request, db *database.Database) {
+func GetAvatars(w http.ResponseWriter, r *http.Request, db database.Database) {
 	vars := mux.Vars(r)
 	user_id := vars["user_id"]
 	avatar_id := vars["avatar_id"]
@@ -44,7 +41,7 @@ func GetAvatars(w http.ResponseWriter, r *http.Request, db *database.Database) {
 	io.Copy(w, data)
 }
 
-func GetIcons(w http.ResponseWriter, r *http.Request, db *database.Database) {
+func GetIcons(w http.ResponseWriter, r *http.Request, db database.Database) {
 	vars := mux.Vars(r)
 	channel_id := vars["channel_id"]
 	icon_id := vars["icon_id"]
@@ -72,29 +69,15 @@ func GetIcons(w http.ResponseWriter, r *http.Request, db *database.Database) {
 	io.Copy(w, data)
 }
 
-func GetAttachments(w http.ResponseWriter, r *http.Request, db *database.Database) {
+func GetAttachments(w http.ResponseWriter, r *http.Request, db database.Database) {
 	vars := mux.Vars(r)
 	channel_id := vars["channel_id"]
 	message_id := vars["message_id"]
 	attachment_id := vars["attachment_id"]
 	filename := vars["filename"]
 
-	channel_object_id, err := primitive.ObjectIDFromHex(channel_id)
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-
-	message_oject_id, err := primitive.ObjectIDFromHex(message_id)
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-
-	var message database.Message
-	messageCollection := db.Mongo.Collection("messages")
-	err = messageCollection.FindOne(context.TODO(), bson.M{"_id": message_oject_id, "channel_id": channel_object_id}).Decode(&message)
-	if err != nil {
+	message, statusCode := db.GetAttachmentMessage(channel_id, message_id)
+	if statusCode != http.StatusOK {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

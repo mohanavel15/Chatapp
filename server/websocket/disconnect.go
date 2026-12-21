@@ -23,7 +23,7 @@ func (ws *Ws) Disconnect() {
 		ws.Conns.BroadcastToChannel(channel.ID.Hex(), "STATUS_UPDATE", status)
 	}
 
-	relationships := ws.Db.GetRelationships(ws.User.ID)
+	relationships := ws.Db.GetRelationships(ws.User.ID.Hex())
 	for _, relationship := range relationships {
 		if relationship.Type != 1 {
 			continue

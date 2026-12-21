@@ -3,12 +3,10 @@ package restapi
 import (
 	"Chatapp/server/database"
 	"Chatapp/server/response"
-	"context"
 	"net/http"
 	"time"
 
 	"github.com/gorilla/mux"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
@@ -16,25 +14,9 @@ func GetPins(ctx *Context) {
 	vars := mux.Vars(ctx.Req)
 	channel_id := vars["id"]
 
-	pins := ctx.Db.Mongo.Collection("pins")
-
-	object_id, err := primitive.ObjectIDFromHex(channel_id)
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusBadRequest)
-		return
-	}
-
-	var pinned_messages []database.Pins
-	cur, err := pins.Find(context.TODO(), bson.M{"channel_id": object_id})
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusNotFound)
-		return
-	}
-	defer cur.Close(context.TODO())
-
-	err = cur.All(context.TODO(), &pinned_messages)
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusNotFound)
+	pinned_messages, statusCode := ctx.Db.GetPins(channel_id)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
@@ -62,16 +44,13 @@ func PinMsg(ctx *Context) {
 	channel_id := vars["id"]
 	message_id := vars["mid"]
 
-	pins := ctx.Db.Mongo.Collection("pins")
-
 	message, _, statusCode := ctx.Db.GetMessage(message_id, channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
-	err := pins.FindOne(context.TODO(), bson.M{"channel_id": message.ChannelID, "message_id": message.ID}).Err()
-	if err == nil {
+	if ctx.Db.IsPinned(message.ChannelID.Hex(), message.ID.Hex()) {
 		ctx.Res.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -83,9 +62,9 @@ func PinMsg(ctx *Context) {
 		CreatedAt: time.Now().Unix(),
 	}
 
-	_, err = pins.InsertOne(context.TODO(), pin)
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	statusCode = ctx.Db.CreatePin(&pin)
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
@@ -106,23 +85,20 @@ func UnpinMsg(ctx *Context) {
 	channel_id := vars["id"]
 	message_id := vars["mid"]
 
-	pins := ctx.Db.Mongo.Collection("pins")
-
 	message, _, statusCode := ctx.Db.GetMessage(message_id, channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 
-	err := pins.FindOne(context.TODO(), bson.M{"channel_id": message.ChannelID, "message_id": message.ID}).Err()
-	if err != nil {
+	if !ctx.Db.IsPinned(message.ChannelID.Hex(), message.ID.Hex()) {
 		ctx.Res.WriteHeader(http.StatusNotModified)
 		return
 	}
 
-	_, err = pins.DeleteOne(context.TODO(), bson.M{"channel_id": message.ChannelID, "message_id": message.ID})
-	if err != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	statusCode = ctx.Db.DeletePin(message.ChannelID.Hex(), message.ID.Hex())
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
 

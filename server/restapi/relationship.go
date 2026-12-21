@@ -1,13 +1,10 @@
 package restapi
 
 import (
-	"Chatapp/server/database"
 	"Chatapp/server/response"
-	"context"
 	"net/http"
 
 	"github.com/gorilla/mux"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
@@ -20,7 +17,7 @@ const (
 )
 
 func GetRelationships(ctx *Context) {
-	relationships := ctx.Db.GetRelationships(ctx.User.ID)
+	relationships := ctx.Db.GetRelationships(ctx.User.ID.Hex())
 
 	var res_relationships []response.Relationship
 
@@ -52,11 +49,8 @@ func GetRelationship(ctx *Context) {
 		return
 	}
 
-	relationshipsCollection := ctx.Db.Mongo.Collection("relationships")
-
-	var relationship database.Relationship
-	err = relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": ctx.User.ID, "to_user_id": relationship_id}).Decode(&relationship)
-	if err != nil {
+	relationship, statusCode := ctx.Db.GetRelationship(ctx.User.ID.Hex(), relationship_id.Hex())
+	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -81,7 +75,6 @@ func GetRelationship(ctx *Context) {
 func ChangeRelationshipToDefault(ctx *Context) {
 	url_vars := mux.Vars(ctx.Req)
 	relationship_id := url_vars["rid"]
-	relationshipsCollection := ctx.Db.Mongo.Collection("relationships")
 
 	relationship_user, statusCode := ctx.Db.GetUser(relationship_id)
 	if statusCode != http.StatusOK {
@@ -89,58 +82,18 @@ func ChangeRelationshipToDefault(ctx *Context) {
 		return
 	}
 
-	var relationship1 database.Relationship
-	err := relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": ctx.User.ID, "to_user_id": relationship_user.ID}).Decode(&relationship1)
-	if err != nil {
-		new_relationship := database.Relationship{
-			ID:         primitive.NewObjectID(),
-			FromUserID: ctx.User.ID,
-			ToUserID:   relationship_user.ID,
-			Type:       RTDefault,
-		}
-
-		_, err := relationshipsCollection.InsertOne(context.TODO(), new_relationship)
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-	} else {
-		_, err = relationshipsCollection.UpdateByID(context.TODO(), relationship1.ID, bson.M{"$set": bson.M{"type": 0}})
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
+	if _, statusCode := ctx.Db.UpdateRelationship(ctx.User.ID.Hex(), relationship_user.ID.Hex(), RTDefault); statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
+		return
 	}
-
-	relationship_user_type := RTBlock
-
-	var relationship2 database.Relationship
-	err = relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": relationship_user.ID, "to_user_id": ctx.User.ID}).Decode(&relationship2)
-	if err != nil {
-		new_relationship := database.Relationship{
-			ID:         primitive.NewObjectID(),
-			FromUserID: relationship_user.ID,
-			ToUserID:   ctx.User.ID,
-			Type:       RTDefault,
-		}
-
-		_, err := relationshipsCollection.InsertOne(context.TODO(), new_relationship)
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
+	relationship_user_type := RTDefault
+	if current, code := ctx.Db.GetRelationship(relationship_user.ID.Hex(), ctx.User.ID.Hex()); code != http.StatusOK || current.Type != RTBlock {
+		if _, code = ctx.Db.UpdateRelationship(relationship_user.ID.Hex(), ctx.User.ID.Hex(), RTDefault); code != http.StatusOK {
+			ctx.Res.WriteHeader(code)
 			return
 		}
-
-		relationship_user_type = RTDefault
 	} else {
-		if relationship2.Type != 2 {
-			_, err := relationshipsCollection.UpdateByID(context.TODO(), relationship2.ID, bson.M{"$set": bson.M{"type": RTDefault}})
-			if err != nil {
-				ctx.Res.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-
-			relationship_user_type = RTDefault
-		}
+		relationship_user_type = RTBlock
 	}
 
 	res := response.NewRelationship(response.NewUser(relationship_user, ctx.Conn.GetUserStatus(relationship_user.ID.Hex())), 0)
@@ -153,151 +106,57 @@ func ChangeRelationshipToDefault(ctx *Context) {
 }
 
 func ChangeRelationshipToFriend(ctx *Context) {
-	url_vars := mux.Vars(ctx.Req)
-	relationship_id := url_vars["rid"]
-
-	relationship_user, statusCode := ctx.Db.GetUser(relationship_id)
-	if statusCode != http.StatusOK {
-		ctx.Res.WriteHeader(statusCode)
+	vars := mux.Vars(ctx.Req)
+	user, code := ctx.Db.GetUser(vars["rid"])
+	if code != http.StatusOK {
+		ctx.Res.WriteHeader(code)
 		return
 	}
-
-	relationship_user_type := RTInComing
-	relationshipsCollection := ctx.Db.Mongo.Collection("relationships")
-
-	var relationship1 database.Relationship
-	err := relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": relationship_user.ID, "to_user_id": ctx.User.ID}).Decode(&relationship1)
-	if err != nil {
-		new_relationship := database.Relationship{
-			ID:         primitive.NewObjectID(),
-			FromUserID: relationship_user.ID,
-			ToUserID:   ctx.User.ID,
-			Type:       relationship_user_type,
-		}
-
-		_, err := relationshipsCollection.InsertOne(context.TODO(), new_relationship)
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-	} else {
-		if relationship1.Type == 2 {
-			ctx.Res.WriteHeader(http.StatusBadRequest)
-			return
-		}
-
-		if relationship1.Type == RTFriend || relationship1.Type == RTOutGoing {
-			relationship_user_type = 1
-		}
-
-		_, err := relationshipsCollection.UpdateByID(context.TODO(), relationship1.ID, bson.M{"$set": bson.M{"type": relationship_user_type}})
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
+	incoming := RTInComing
+	if current, status := ctx.Db.GetRelationship(user.ID.Hex(), ctx.User.ID.Hex()); status == http.StatusOK && (current.Type == RTFriend || current.Type == RTOutGoing) {
+		incoming = RTFriend
+	} else if status == http.StatusOK && current.Type == RTBlock {
+		ctx.Res.WriteHeader(http.StatusBadRequest)
+		return
 	}
-
-	relationship_type := RTOutGoing
-	if relationship_user_type == RTFriend {
-		relationship_type = RTFriend
+	outgoing := RTOutGoing
+	if incoming == RTFriend {
+		outgoing = RTFriend
 	}
-
-	var relationship2 database.Relationship
-	err = relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": ctx.User.ID, "to_user_id": relationship_user.ID}).Decode(&relationship2)
-	if err != nil {
-		new_relationship := database.Relationship{
-			ID:         primitive.NewObjectID(),
-			FromUserID: ctx.User.ID,
-			ToUserID:   relationship_user.ID,
-			Type:       relationship_type,
-		}
-
-		_, err := relationshipsCollection.InsertOne(context.TODO(), new_relationship)
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-	} else {
-		_, err = relationshipsCollection.UpdateByID(context.TODO(), relationship2.ID, bson.M{"$set": bson.M{"type": relationship_type}})
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
+	if _, code = ctx.Db.UpdateRelationship(user.ID.Hex(), ctx.User.ID.Hex(), incoming); code != http.StatusOK {
+		ctx.Res.WriteHeader(code)
+		return
 	}
-
-	res := response.NewRelationship(response.NewUser(relationship_user, ctx.Conn.GetUserStatus(relationship_user.ID.Hex())), relationship_type)
-	ctx.WriteJSON(res)
+	if _, code = ctx.Db.UpdateRelationship(ctx.User.ID.Hex(), user.ID.Hex(), outgoing); code != http.StatusOK {
+		ctx.Res.WriteHeader(code)
+		return
+	}
+	ctx.WriteJSON(response.NewRelationship(response.NewUser(user, ctx.Conn.GetUserStatus(user.ID.Hex())), outgoing))
 	status := 0
-	if relationship_user_type == 1 {
+	if incoming == RTFriend {
 		status = ctx.Conn.GetUserStatus(ctx.User.ID.Hex())
 	}
-	ctx.Conn.SendToUser(relationship_user.ID.Hex(), "RELATIONSHIP_MODIFY", response.NewRelationship(response.NewUser(&ctx.User, status), relationship_user_type))
+	ctx.Conn.SendToUser(user.ID.Hex(), "RELATIONSHIP_MODIFY", response.NewRelationship(response.NewUser(&ctx.User, status), incoming))
 }
 
 func ChangeRelationshipToBlock(ctx *Context) {
-	url_vars := mux.Vars(ctx.Req)
-	relationship_id := url_vars["rid"]
-	relationshipsCollection := ctx.Db.Mongo.Collection("relationships")
-
-	relationship_user, statusCode := ctx.Db.GetUser(relationship_id)
-	if statusCode != http.StatusOK {
-		ctx.Res.WriteHeader(statusCode)
+	vars := mux.Vars(ctx.Req)
+	user, code := ctx.Db.GetUser(vars["rid"])
+	if code != http.StatusOK {
+		ctx.Res.WriteHeader(code)
 		return
 	}
-
-	var relationship1 database.Relationship
-	err := relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": ctx.User.ID, "to_user_id": relationship_user.ID}).Decode(&relationship1)
-	if err != nil {
-		new_relationship := database.Relationship{
-			ID:         primitive.NewObjectID(),
-			FromUserID: ctx.User.ID,
-			ToUserID:   relationship_user.ID,
-			Type:       RTBlock,
-		}
-
-		_, err := relationshipsCollection.InsertOne(context.TODO(), new_relationship)
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-	} else {
-		_, err = relationshipsCollection.UpdateByID(context.TODO(), relationship1.ID, bson.M{"$set": bson.M{"type": RTBlock}})
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
+	if _, code = ctx.Db.UpdateRelationship(ctx.User.ID.Hex(), user.ID.Hex(), RTBlock); code != http.StatusOK {
+		ctx.Res.WriteHeader(code)
+		return
 	}
-
-	var relationship2 database.Relationship
-	err = relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": relationship_user.ID, "to_user_id": ctx.User.ID}).Decode(&relationship2)
-	if err != nil {
-		new_relationship := database.Relationship{
-			ID:         primitive.NewObjectID(),
-			FromUserID: relationship_user.ID,
-			ToUserID:   ctx.User.ID,
-			Type:       RTDefault,
-		}
-
-		_, err := relationshipsCollection.InsertOne(context.TODO(), new_relationship)
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-
-		relationship2.Type = RTDefault
-	} else {
-		if relationship2.Type != 2 {
-			_, err := relationshipsCollection.UpdateByID(context.TODO(), relationship2.ID, bson.M{"$set": bson.M{"type": 0}})
-			if err != nil {
-				ctx.Res.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-
-			relationship2.Type = 0
-		}
+	reciprocal := RTDefault
+	if current, status := ctx.Db.GetRelationship(user.ID.Hex(), ctx.User.ID.Hex()); status == http.StatusOK && current.Type == RTBlock {
+		reciprocal = RTBlock
+	} else if _, code = ctx.Db.UpdateRelationship(user.ID.Hex(), ctx.User.ID.Hex(), RTDefault); code != http.StatusOK {
+		ctx.Res.WriteHeader(code)
+		return
 	}
-
-	res := response.NewRelationship(response.NewUser(relationship_user, 0), RTBlock)
-	ctx.WriteJSON(res)
-	ctx.Conn.SendToUser(relationship_user.ID.Hex(), "RELATIONSHIP_MODIFY", response.NewRelationship(response.NewUser(&ctx.User, 0), relationship2.Type))
+	ctx.WriteJSON(response.NewRelationship(response.NewUser(user, 0), RTBlock))
+	ctx.Conn.SendToUser(user.ID.Hex(), "RELATIONSHIP_MODIFY", response.NewRelationship(response.NewUser(&ctx.User, 0), reciprocal))
 }

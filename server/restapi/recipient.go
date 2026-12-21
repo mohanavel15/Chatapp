@@ -4,7 +4,6 @@ import (
 	"Chatapp/server/database"
 	"Chatapp/server/request"
 	"Chatapp/server/response"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,9 +11,7 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 const (
@@ -29,8 +26,6 @@ func AddRecipient(ctx *Context) {
 	url_vars := mux.Vars(ctx.Req)
 	channel_id := url_vars["id"]
 	user_id := url_vars["uid"]
-
-	channelCollection := ctx.Db.Mongo.Collection("channels")
 
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
@@ -56,7 +51,7 @@ func AddRecipient(ctx *Context) {
 		}
 	}
 
-	relationship, statusCode := ctx.Db.GetRelationship(ctx.User.ID, user.ID)
+	relationship, statusCode := ctx.Db.GetRelationship(ctx.User.ID.Hex(), user.ID.Hex())
 	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(statusCode)
 		return
@@ -67,14 +62,11 @@ func AddRecipient(ctx *Context) {
 		return
 	}
 
-	rd := options.After
-	result := channelCollection.FindOneAndUpdate(context.TODO(), bson.M{"_id": channel.ID}, bson.M{"$push": bson.M{"recipients": user.ID}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd})
-	if result.Err() != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	channel, statusCode = ctx.Db.JoinChannel(channel_id, user.ID.Hex())
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
-
-	result.Decode(&channel)
 
 	recipients := []response.User{}
 	for _, recipient := range channel.Recipients {
@@ -109,9 +101,6 @@ func RemoveRecipient(ctx *Context) {
 	isBan := request_.IsBan
 	reason := strings.TrimSpace(request_.Reason)
 
-	channelCollection := ctx.Db.Mongo.Collection("channels")
-	bansCollection := ctx.Db.Mongo.Collection("bans")
-
 	channel, statusCode := ctx.Db.GetChannel(channel_id, &ctx.User)
 	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(statusCode)
@@ -139,21 +128,18 @@ func RemoveRecipient(ctx *Context) {
 			CreatedAt:  time.Now().Unix(),
 		}
 
-		_, err := bansCollection.InsertOne(context.TODO(), ban)
-		if err != nil {
-			ctx.Res.WriteHeader(http.StatusInternalServerError)
+		statusCode := ctx.Db.CreateBan(&ban)
+		if statusCode != http.StatusOK {
+			ctx.Res.WriteHeader(statusCode)
 			return
 		}
 	}
 
-	rd := options.After
-	result := channelCollection.FindOneAndUpdate(context.TODO(), bson.M{"_id": channel.ID}, bson.M{"$pull": bson.M{"recipients": user.ID}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd})
-	if result.Err() != nil {
-		ctx.Res.WriteHeader(http.StatusInternalServerError)
+	channel, statusCode = ctx.Db.RemoveRecipient(channel_id, user.ID.Hex())
+	if statusCode != http.StatusOK {
+		ctx.Res.WriteHeader(statusCode)
 		return
 	}
-
-	result.Decode(&channel)
 	recipients := []response.User{}
 	for _, recipient := range channel.Recipients {
 		recipient, _ := ctx.Db.GetUser(recipient.Hex())

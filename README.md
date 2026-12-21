@@ -43,3 +43,7 @@ source .env
 cp docker-compose.example.yml docker-compose.yml
 docker-compose up -d
 ```
+
+## AI Disclosure.
+
+This is one of my earliest major projects, which I built while learning new things. As a result, most of the code is deeply coupled, making any major changes really difficult, and it has a lot of bad design decisions that I regret. As of today (21-Dec-2026), I have decided to give LLMs a try at decoupling and making other major changes I’ve been putting off because of the workload. To the best of my knowledge, I’m reviewing the code at two steps: 1. before committing and 2. while merging the PR, so nothing slips through.

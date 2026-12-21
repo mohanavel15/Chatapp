@@ -36,7 +36,7 @@ func (ws *Ws) ConnectUser() {
 		ws.Conns.AddUserToChannel(user.ID.Hex(), channel.ID.Hex())
 	}
 
-	relationships := ws.Db.GetRelationships(user.ID)
+	relationships := ws.Db.GetRelationships(user.ID.Hex())
 	for _, relationship := range relationships {
 		if relationship.Type != 1 {
 			continue

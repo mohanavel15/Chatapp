@@ -4,7 +4,6 @@ import (
 	"Chatapp/server/database"
 	"Chatapp/server/request"
 	"Chatapp/server/response"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/gorilla/mux"
-	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
@@ -149,8 +147,7 @@ func CreateMessage(ctx *Context) {
 		}
 		message.Attachments = []database.Attachment{db_attachment}
 
-		messageCollection := ctx.Db.Mongo.Collection("messages")
-		messageCollection.UpdateOne(context.TODO(), bson.M{"_id": message.ID}, bson.M{"$set": bson.M{"attachments": message.Attachments}})
+		_ = ctx.Db.AddAttachmentsToMessage(message.ID.String(), message.Attachments)
 
 		message_res := response.NewMessage(message, response.NewUser(&ctx.User, 0))
 
