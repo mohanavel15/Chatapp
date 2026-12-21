@@ -1,39 +1,8 @@
 package database
 
-import (
-	"context"
-	"log"
+import "go.mongodb.org/mongo-driver/mongo"
 
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-)
-
-type Database struct {
-	Mongo *mongo.Database
-}
-
-func NewDatabase(MONGO_URI string, MONGO_DATABASE string) *Database {
-	clientOptions := options.Client().ApplyURI(MONGO_URI)
-	client, err := mongo.Connect(context.TODO(), clientOptions)
-
-	if err != nil {
-		log.Fatalf("Failed to connect database: %s", err)
-	} else {
-		log.Println("Successfully connected database")
-	}
-
-	err = client.Ping(context.TODO(), nil)
-	if err != nil {
-		log.Fatalf("Failed to ping database: %s", err)
-	}
-
-	db := client.Database(MONGO_DATABASE)
-	return &Database{
-		Mongo: db,
-	}
-}
-
-type DatabaseI interface {
+type Database interface {
 	// Messages
 	CreateMessage(content string, channel_id string, system_message bool, user *User) (*Message, int)
 	EditMessage(id string, channel_id string, content string, user *User) (*Message, int)
@@ -51,7 +20,6 @@ type DatabaseI interface {
 	GetChannelWithoutUser(id string) (*Channel, int)
 	GetChannels(user *User) []Channel
 	JoinChannel(channel_id string, user_id string) (*Channel, int)
-	AddRecipient(channel_id string, user_id string) (*Channel, int)
 	RemoveRecipient(channel_id string, user_id string) (*Channel, int)
 
 	// Bans
@@ -77,7 +45,6 @@ type DatabaseI interface {
 	GetUser(id string) (*User, int)
 	GetUserByEmail(mail string) (*User, int)
 	UpdateAvatar(user_id string, avatar Avatar) int
-	UpdatePassword(user_id string, password []byte) int
 
 	// Auth
 	RegisterUser(user *User) int
@@ -89,4 +56,7 @@ type DatabaseI interface {
 	GetRelationship(from_user_id string, to_user_id string) (*Relationship, int)
 	GetRelationships(user_id string) []Relationship
 	UpdateRelationship(from_user_id string, to_user_id string, relationship_type int) (*Relationship, int)
+
+	// Todo: TEMP FIX
+	GetDb() *mongo.Database
 }

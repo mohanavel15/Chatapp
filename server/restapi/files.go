@@ -13,7 +13,7 @@ import (
 	"github.com/gorilla/mux"
 )
 
-func GetAvatars(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
+func GetAvatars(w http.ResponseWriter, r *http.Request, db database.Database) {
 	vars := mux.Vars(r)
 	user_id := vars["user_id"]
 	avatar_id := vars["avatar_id"]
@@ -41,7 +41,7 @@ func GetAvatars(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
 	io.Copy(w, data)
 }
 
-func GetIcons(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
+func GetIcons(w http.ResponseWriter, r *http.Request, db database.Database) {
 	vars := mux.Vars(r)
 	channel_id := vars["channel_id"]
 	icon_id := vars["icon_id"]
@@ -69,7 +69,7 @@ func GetIcons(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
 	io.Copy(w, data)
 }
 
-func GetAttachments(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
+func GetAttachments(w http.ResponseWriter, r *http.Request, db database.Database) {
 	vars := mux.Vars(r)
 	channel_id := vars["channel_id"]
 	message_id := vars["message_id"]

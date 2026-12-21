@@ -1,6 +1,7 @@
-package database
+package mongo
 
 import (
+	"Chatapp/server/database"
 	"context"
 	"net/http"
 	"time"
@@ -9,9 +10,9 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
-func (db *Database) GetUser(id string) (*User, int) {
-	var user User
-	users := db.Mongo.Collection("users")
+func (m *Mongo) GetUser(id string) (*database.User, int) {
+	var user database.User
+	users := m.db.Collection("users")
 
 	object_id, err := primitive.ObjectIDFromHex(id)
 	if err != nil {
@@ -26,9 +27,9 @@ func (db *Database) GetUser(id string) (*User, int) {
 	return &user, http.StatusOK
 }
 
-func (db *Database) GetUserByEmail(mail string) (*User, int) {
-	var user User
-	users := db.Mongo.Collection("users")
+func (m *Mongo) GetUserByEmail(mail string) (*database.User, int) {
+	var user database.User
+	users := m.db.Collection("users")
 
 	err := users.FindOne(context.TODO(), bson.M{"email": mail}).Decode(&user)
 	if err != nil {
@@ -38,34 +39,30 @@ func (db *Database) GetUserByEmail(mail string) (*User, int) {
 	return &user, http.StatusOK
 }
 
-func (db *Database) UpdateAvatar(user_id string, avatar Avatar) int {
+func (m *Mongo) UpdateAvatar(user_id string, avatar database.Avatar) int {
 	user_object_id, err := primitive.ObjectIDFromHex(user_id)
 	if err != nil {
 		return http.StatusBadRequest
 	}
-	if _, err := db.Mongo.Collection("users").UpdateOne(context.TODO(), bson.M{"_id": user_object_id}, bson.M{"$set": bson.M{"avatar": avatar}}); err != nil {
+	if _, err := m.db.Collection("users").UpdateOne(context.TODO(), bson.M{"_id": user_object_id}, bson.M{"$set": bson.M{"avatar": avatar}}); err != nil {
 		return http.StatusInternalServerError
 	}
 	return http.StatusOK
 }
 
-func (db *Database) UpdatePassword(user_id string, password []byte) int {
+func (m *Mongo) ChangePassword(user_id string, password []byte) int {
 	user_object_id, err := primitive.ObjectIDFromHex(user_id)
 	if err != nil {
 		return http.StatusBadRequest
 	}
-	if _, err := db.Mongo.Collection("users").UpdateOne(context.TODO(), bson.M{"_id": user_object_id}, bson.M{"$set": bson.M{"password": password}}); err != nil {
+	if _, err := m.db.Collection("users").UpdateOne(context.TODO(), bson.M{"_id": user_object_id}, bson.M{"$set": bson.M{"password": password}}); err != nil {
 		return http.StatusInternalServerError
 	}
 	return http.StatusOK
 }
 
-func (db *Database) ChangePassword(user_id string, password []byte) int {
-	return db.UpdatePassword(user_id, password)
-}
-
-func (db *Database) RegisterUser(user *User) int {
-	users := db.Mongo.Collection("users")
+func (m *Mongo) RegisterUser(user *database.User) int {
+	users := m.db.Collection("users")
 	if users.FindOne(context.TODO(), bson.M{"email": user.Email}).Err() == nil || users.FindOne(context.TODO(), bson.M{"username": user.Username}).Err() == nil {
 		return http.StatusConflict
 	}
@@ -75,17 +72,17 @@ func (db *Database) RegisterUser(user *User) int {
 	return http.StatusOK
 }
 
-func (db *Database) GetUserByUsername(username string) (*User, int) {
-	var user User
-	if err := db.Mongo.Collection("users").FindOne(context.TODO(), bson.M{"username": username}).Decode(&user); err != nil {
+func (m *Mongo) GetUserByUsername(username string) (*database.User, int) {
+	var user database.User
+	if err := m.db.Collection("users").FindOne(context.TODO(), bson.M{"username": username}).Decode(&user); err != nil {
 		return nil, http.StatusNotFound
 	}
 	return &user, http.StatusOK
 }
 
-func (db *Database) Logout(user_id string) {
+func (m *Mongo) Logout(user_id string) {
 	user_object_id, _ := primitive.ObjectIDFromHex(user_id)
 
-	users := db.Mongo.Collection("users")
+	users := m.db.Collection("users")
 	users.UpdateOne(context.TODO(), bson.M{"_id": user_object_id}, bson.M{"$set": bson.M{"last_logout": time.Now().Unix()}})
 }

@@ -1,6 +1,7 @@
-package database
+package mongo
 
 import (
+	"Chatapp/server/database"
 	"context"
 	"net/http"
 
@@ -8,7 +9,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
-func (db *Database) GetRelationship(from_user_id string, to_user_id string) (*Relationship, int) {
+func (m *Mongo) GetRelationship(from_user_id string, to_user_id string) (*database.Relationship, int) {
 	from_user_object_id, err := primitive.ObjectIDFromHex(from_user_id)
 	if err != nil {
 		return nil, http.StatusBadRequest
@@ -17,9 +18,9 @@ func (db *Database) GetRelationship(from_user_id string, to_user_id string) (*Re
 	if err != nil {
 		return nil, http.StatusBadRequest
 	}
-	relationshipsCollection := db.Mongo.Collection("relationships")
+	relationshipsCollection := m.db.Collection("relationships")
 
-	var relationship Relationship
+	var relationship database.Relationship
 	err = relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": from_user_object_id, "to_user_id": to_user_object_id}).Decode(&relationship)
 	if err != nil {
 		return nil, http.StatusNotFound
@@ -28,22 +29,22 @@ func (db *Database) GetRelationship(from_user_id string, to_user_id string) (*Re
 	return &relationship, http.StatusOK
 }
 
-func (db *Database) GetRelationships(user_id string) []Relationship {
+func (m *Mongo) GetRelationships(user_id string) []database.Relationship {
 	user_object_id, err := primitive.ObjectIDFromHex(user_id)
 	if err != nil {
-		return []Relationship{}
+		return []database.Relationship{}
 	}
-	relationshipsCollection := db.Mongo.Collection("relationships")
+	relationshipsCollection := m.db.Collection("relationships")
 
 	cursor, err := relationshipsCollection.Find(context.TODO(), bson.M{"from_user_id": user_object_id})
 	if err != nil {
-		return []Relationship{}
+		return []database.Relationship{}
 	}
 
-	var relationships []Relationship
+	var relationships []database.Relationship
 
 	for cursor.Next(context.TODO()) {
-		var relationship Relationship
+		var relationship database.Relationship
 		cursor.Decode(&relationship)
 
 		relationships = append(relationships, relationship)
@@ -52,7 +53,7 @@ func (db *Database) GetRelationships(user_id string) []Relationship {
 	return relationships
 }
 
-func (db *Database) UpdateRelationship(from_user_id string, to_user_id string, relationship_type int) (*Relationship, int) {
+func (m *Mongo) UpdateRelationship(from_user_id string, to_user_id string, relationship_type int) (*database.Relationship, int) {
 	from_user_object_id, err := primitive.ObjectIDFromHex(from_user_id)
 	if err != nil {
 		return nil, http.StatusBadRequest
@@ -61,11 +62,11 @@ func (db *Database) UpdateRelationship(from_user_id string, to_user_id string, r
 	if err != nil {
 		return nil, http.StatusBadRequest
 	}
-	relationshipsCollection := db.Mongo.Collection("relationships")
-	var relationship Relationship
+	relationshipsCollection := m.db.Collection("relationships")
+	var relationship database.Relationship
 	err = relationshipsCollection.FindOne(context.TODO(), bson.M{"from_user_id": from_user_object_id, "to_user_id": to_user_object_id}).Decode(&relationship)
 	if err != nil {
-		relationship = Relationship{ID: primitive.NewObjectID(), FromUserID: from_user_object_id, ToUserID: to_user_object_id, Type: relationship_type}
+		relationship = database.Relationship{ID: primitive.NewObjectID(), FromUserID: from_user_object_id, ToUserID: to_user_object_id, Type: relationship_type}
 		if _, err = relationshipsCollection.InsertOne(context.TODO(), relationship); err != nil {
 			return nil, http.StatusInternalServerError
 		}

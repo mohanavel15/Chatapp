@@ -7,7 +7,7 @@ import (
 	"net/http"
 )
 
-type IDBFunction func(w http.ResponseWriter, r *http.Request, db database.DatabaseI)
+type IDBFunction func(w http.ResponseWriter, r *http.Request, db database.Database)
 type AuthFunction func(ctx *restapi.Context)
 
 func IncludeDB(function IDBFunction) http.HandlerFunc {
@@ -24,7 +24,7 @@ func Authenticated(function AuthFunction) http.HandlerFunc {
 			return
 		}
 
-		is_valid, user := utils.ValidateAccessToken(cookie.Value, db.Mongo)
+		is_valid, user := utils.ValidateAccessToken(cookie.Value, db.GetDb())
 
 		if !is_valid {
 			w.WriteHeader(http.StatusUnauthorized)

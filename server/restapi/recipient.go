@@ -62,7 +62,7 @@ func AddRecipient(ctx *Context) {
 		return
 	}
 
-	channel, statusCode = ctx.Db.AddRecipient(channel_id, user.ID.Hex())
+	channel, statusCode = ctx.Db.JoinChannel(channel_id, user.ID.Hex())
 	if statusCode != http.StatusOK {
 		ctx.Res.WriteHeader(statusCode)
 		return

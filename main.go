@@ -2,7 +2,7 @@ package main
 
 import (
 	"Chatapp/server/config"
-	"Chatapp/server/database"
+	"Chatapp/server/database/mongo"
 	"Chatapp/server/mail"
 	"Chatapp/server/restapi"
 	"Chatapp/server/websocket"
@@ -28,7 +28,7 @@ var (
 )
 
 var (
-	db      = database.NewDatabase(MONGO_URI, MONGO_DATABASE)
+	db      = mongo.NewMongo(MONGO_URI, MONGO_DATABASE)
 	handler = &websocket.EventHandler{}
 	conns   = websocket.NewConnections()
 )

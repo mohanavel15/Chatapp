@@ -1,6 +1,7 @@
-package database
+package mongo
 
 import (
+	"Chatapp/server/database"
 	"context"
 	"fmt"
 	"net/http"
@@ -13,16 +14,16 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-func (db *Database) CreateChannel(name string, icon string, recipient_id string, user *User) (*Channel, int) {
-	channels := db.Mongo.Collection("channels")
+func (m *Mongo) CreateChannel(name string, icon string, recipient_id string, user *database.User) (*database.Channel, int) {
+	channels := m.db.Collection("channels")
 
 	if recipient_id != "" {
-		recipient, statusCode := db.GetUser(recipient_id)
+		recipient, statusCode := m.GetUser(recipient_id)
 		if statusCode != http.StatusOK {
 			return nil, statusCode
 		}
 
-		var channel Channel
+		var channel database.Channel
 		err := channels.FindOne(context.TODO(), bson.M{
 			"type": 1,
 			"$or": []bson.M{
@@ -34,7 +35,7 @@ func (db *Database) CreateChannel(name string, icon string, recipient_id string,
 			return &channel, http.StatusOK
 		}
 
-		channel = Channel{
+		channel = database.Channel{
 			ID:   primitive.NewObjectID(),
 			Type: 1,
 			Recipients: []primitive.ObjectID{
@@ -52,7 +53,7 @@ func (db *Database) CreateChannel(name string, icon string, recipient_id string,
 
 		return &channel, http.StatusOK
 	} else {
-		channel := Channel{
+		channel := database.Channel{
 			ID:      primitive.NewObjectID(),
 			Type:    2,
 			Name:    name,
@@ -76,7 +77,7 @@ func (db *Database) CreateChannel(name string, icon string, recipient_id string,
 			file_ext := file_ext_regx.FindString(file_type)
 			iconBS64 := icon[strings.Index(icon, ",")+1:]
 
-			newIcon := Icon{
+			newIcon := database.Icon{
 				ID:   primitive.NewObjectID(),
 				Type: file_type,
 				Ext:  file_ext,
@@ -95,10 +96,10 @@ func (db *Database) CreateChannel(name string, icon string, recipient_id string,
 	}
 }
 
-func (db *Database) ModifyChannel(id string, name string, icon string, user *User) (*Channel, int) {
-	channels := db.Mongo.Collection("channels")
+func (m *Mongo) ModifyChannel(id string, name string, icon string, user *database.User) (*database.Channel, int) {
+	channels := m.db.Collection("channels")
 
-	channel, statusCode := db.GetChannel(id, user)
+	channel, statusCode := m.GetChannel(id, user)
 	if statusCode != http.StatusOK {
 		return nil, statusCode
 	}
@@ -124,7 +125,7 @@ func (db *Database) ModifyChannel(id string, name string, icon string, user *Use
 
 		iconBS64 := icon[strings.Index(icon, ",")+1:]
 
-		newIcon := Icon{
+		newIcon := database.Icon{
 			ID:   primitive.NewObjectID(),
 			Type: file_type,
 			Ext:  file_ext,
@@ -144,10 +145,10 @@ func (db *Database) ModifyChannel(id string, name string, icon string, user *Use
 	return channel, http.StatusOK
 }
 
-func (db *Database) DeleteChannel(id string, user *User) (*Channel, int) {
-	channelsCollection := db.Mongo.Collection("channels")
+func (m *Mongo) DeleteChannel(id string, user *database.User) (*database.Channel, int) {
+	channelsCollection := m.db.Collection("channels")
 
-	channel, statusCode := db.GetChannel(id, user)
+	channel, statusCode := m.GetChannel(id, user)
 	if statusCode != http.StatusOK {
 		return nil, statusCode
 	}
@@ -166,14 +167,14 @@ func (db *Database) DeleteChannel(id string, user *User) (*Channel, int) {
 	return channel, http.StatusOK
 }
 
-func (db *Database) GetChannel(id string, user *User) (*Channel, int) {
-	channelsCollection := db.Mongo.Collection("channels")
+func (m *Mongo) GetChannel(id string, user *database.User) (*database.Channel, int) {
+	channelsCollection := m.db.Collection("channels")
 	object_id, err := primitive.ObjectIDFromHex(id)
 	if err != nil {
 		return nil, http.StatusBadRequest
 	}
 
-	var channel Channel
+	var channel database.Channel
 	err = channelsCollection.FindOne(context.TODO(), bson.M{"_id": object_id, "recipients": user.ID}).Decode(&channel)
 	if err != nil {
 		return nil, http.StatusNotFound
@@ -182,14 +183,14 @@ func (db *Database) GetChannel(id string, user *User) (*Channel, int) {
 	return &channel, http.StatusOK
 }
 
-func (db *Database) GetChannelWithoutUser(id string) (*Channel, int) {
-	channelsCollection := db.Mongo.Collection("channels")
+func (m *Mongo) GetChannelWithoutUser(id string) (*database.Channel, int) {
+	channelsCollection := m.db.Collection("channels")
 	object_id, err := primitive.ObjectIDFromHex(id)
 	if err != nil {
 		return nil, http.StatusBadRequest
 	}
 
-	var channel Channel
+	var channel database.Channel
 	err = channelsCollection.FindOne(context.TODO(), bson.M{"_id": object_id}).Decode(&channel)
 	if err != nil {
 		return nil, http.StatusNotFound
@@ -198,18 +199,18 @@ func (db *Database) GetChannelWithoutUser(id string) (*Channel, int) {
 	return &channel, http.StatusOK
 }
 
-func (db *Database) GetChannels(user *User) []Channel {
-	channelsCollection := db.Mongo.Collection("channels")
+func (m *Mongo) GetChannels(user *database.User) []database.Channel {
+	channelsCollection := m.db.Collection("channels")
 
-	var channels []Channel
+	var channels []database.Channel
 	cursor, err := channelsCollection.Find(context.TODO(), bson.M{"recipients": user.ID})
 	if err != nil {
 		fmt.Println(err)
-		return []Channel{}
+		return []database.Channel{}
 	}
 
 	for cursor.Next(context.TODO()) {
-		var channel Channel
+		var channel database.Channel
 		cursor.Decode(&channel)
 		channels = append(channels, channel)
 	}
@@ -217,7 +218,7 @@ func (db *Database) GetChannels(user *User) []Channel {
 	return channels
 }
 
-func (db *Database) JoinChannel(channel_id string, user_id string) (*Channel, int) {
+func (m *Mongo) JoinChannel(channel_id string, user_id string) (*database.Channel, int) {
 	channel_object_id, err := primitive.ObjectIDFromHex(channel_id)
 	if err != nil {
 		return nil, http.StatusBadRequest
@@ -227,19 +228,15 @@ func (db *Database) JoinChannel(channel_id string, user_id string) (*Channel, in
 		return nil, http.StatusBadRequest
 	}
 	rd := options.After
-	var channel Channel
-	err = db.Mongo.Collection("channels").FindOneAndUpdate(context.TODO(), bson.M{"_id": channel_object_id}, bson.M{"$addToSet": bson.M{"recipients": user_object_id}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd}).Decode(&channel)
+	var channel database.Channel
+	err = m.db.Collection("channels").FindOneAndUpdate(context.TODO(), bson.M{"_id": channel_object_id}, bson.M{"$addToSet": bson.M{"recipients": user_object_id}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd}).Decode(&channel)
 	if err != nil {
 		return nil, http.StatusInternalServerError
 	}
 	return &channel, http.StatusOK
 }
 
-func (db *Database) AddRecipient(channel_id string, user_id string) (*Channel, int) {
-	return db.JoinChannel(channel_id, user_id)
-}
-
-func (db *Database) RemoveRecipient(channel_id string, user_id string) (*Channel, int) {
+func (m *Mongo) RemoveRecipient(channel_id string, user_id string) (*database.Channel, int) {
 	channel_object_id, err := primitive.ObjectIDFromHex(channel_id)
 	if err != nil {
 		return nil, http.StatusBadRequest
@@ -249,8 +246,8 @@ func (db *Database) RemoveRecipient(channel_id string, user_id string) (*Channel
 		return nil, http.StatusBadRequest
 	}
 	rd := options.After
-	var channel Channel
-	err = db.Mongo.Collection("channels").FindOneAndUpdate(context.TODO(), bson.M{"_id": channel_object_id}, bson.M{"$pull": bson.M{"recipients": user_object_id}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd}).Decode(&channel)
+	var channel database.Channel
+	err = m.db.Collection("channels").FindOneAndUpdate(context.TODO(), bson.M{"_id": channel_object_id}, bson.M{"$pull": bson.M{"recipients": user_object_id}}, &options.FindOneAndUpdateOptions{ReturnDocument: &rd}).Decode(&channel)
 	if err != nil {
 		return nil, http.StatusInternalServerError
 	}

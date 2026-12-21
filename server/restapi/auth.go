@@ -19,7 +19,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-func Register(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
+func Register(w http.ResponseWriter, r *http.Request, db database.Database) {
 	var request request.Signup
 	_ = json.NewDecoder(r.Body).Decode(&request)
 
@@ -78,7 +78,7 @@ func Register(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
 	w.WriteHeader(statusCode)
 }
 
-func Login(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
+func Login(w http.ResponseWriter, r *http.Request, db database.Database) {
 
 	var request request.Signin
 	_ = json.NewDecoder(r.Body).Decode(&request)
@@ -177,7 +177,7 @@ var (
 	URL         = fmt.Sprintf("http%s://%s", TLS, PUBLIC_HOST)
 )
 
-func ForgotPassword(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
+func ForgotPassword(w http.ResponseWriter, r *http.Request, db database.Database) {
 	var request request.ForgotPassword
 	_ = json.NewDecoder(r.Body).Decode(&request)
 
@@ -203,7 +203,7 @@ Note The link will expire in 30 minutes
 	w.WriteHeader(http.StatusOK)
 }
 
-func ResetPassword(w http.ResponseWriter, r *http.Request, db database.DatabaseI) {
+func ResetPassword(w http.ResponseWriter, r *http.Request, db database.Database) {
 	var request request.ResetPassword
 	_ = json.NewDecoder(r.Body).Decode(&request)
 
